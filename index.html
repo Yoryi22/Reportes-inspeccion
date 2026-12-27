@@ -229,6 +229,12 @@ button{cursor:pointer}
     <button class="addh" id="bAddEmp" style="margin-top:8px">+ Agregar empresa</button>
     <div class="sec">Dónde se guardan tus reportes</div>
     <p class="hint" id="pAlmacen"></p>
+    <div id="claveIA" hidden>
+      <div class="sec">Redacción con IA</div>
+      <div class="box"><label class="f"><span>Tu clave de Anthropic</span><input id="pClave" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div>
+      <div class="row"><button class="btn pri" id="bGuardaClave">Guardar y probar</button><button class="btn del" id="bQuitaClave" hidden>Quitar clave</button></div>
+      <p class="hint">Se guarda solo en este teléfono y solo se usa para hablar con la IA de Anthropic. No la compartas con nadie. Cada redacción se cobra de tu saldo en Anthropic.</p>
+    </div>
     <div id="respaldo" hidden>
       <div class="sec">Respaldo</div>
       <div class="row"><button class="btn pri" id="bExport">Guardar respaldo</button><label class="btn">Cargar respaldo<input type="file" accept="application/json,.json" id="fImport" hidden></label></div>

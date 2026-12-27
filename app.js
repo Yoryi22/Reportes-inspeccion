@@ -748,10 +748,62 @@
     d.onState(({ state }) => { if (state !== 'listening') { S.dictOn = false; markMic(); } });
   }
 
+
+  // ---------- IA con tu propia clave (solo app instalable) ----------
+  const MODELO_IA = 'claude-sonnet-5-6';
+  async function leerClave() { try { return (await idbGet('kv', '__clave')) || ''; } catch (e) { return ''; } }
+  function extraerJSON(t) {
+    try { return JSON.parse(t); } catch (e) { /* buscar */ }
+    const f = /```(?:json)?\s*([\s\S]*?)```/.exec(t); if (f) { try { return JSON.parse(f[1]); } catch (e) { /* sigue */ } }
+    const a = t.search(/[{[]/), b = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
+    if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e) { /* nada */ } }
+    const err = new Error('json'); err.code = 'invalid_json'; throw err;
+  }
+  async function aBase64(blob) { return b64(await blob.arrayBuffer()); }
+  function iaConClave(clave) {
+    const llamar = async (prompt, opts = {}) => {
+      if (!navigator.onLine) { const e = new Error('sin red'); e.code = 'offline'; throw e; }
+      const content = [];
+      for (const img of opts.images || []) content.push({ type: 'image', source: { type: 'base64', media_type: img.type && /^image\/(jpeg|png|webp|gif)$/.test(img.type) ? img.type : 'image/jpeg', data: await aBase64(img) } });
+      content.push({ type: 'text', text: prompt });
+      let r;
+      try {
+        r = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+          body: JSON.stringify({ model: MODELO_IA, max_tokens: 8000, output_config: { effort: 'medium' }, fallbacks: 'default', messages: [{ role: 'user', content }] })
+        });
+      } catch (e) { const er = new Error('red'); er.code = 'offline'; throw er; }
+      if (!r.ok) {
+        const er = new Error('http ' + r.status);
+        er.code = r.status === 401 || r.status === 403 ? 'clave' : r.status === 429 ? 'rate_limited' : r.status === 402 || r.status === 400 ? 'saldo' : 'upstream_error';
+        try { const j = await r.json(); er.detalle = j && j.error && j.error.message; if (/credit|balance|billing/i.test(er.detalle || '')) er.code = 'saldo'; } catch (e) { /* sin detalle */ }
+        throw er;
+      }
+      const j = await r.json();
+      if (j.stop_reason === 'refusal') { const er = new Error('refusal'); er.code = 'refused'; throw er; }
+      return (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+    };
+    const f = async (prompt, opts) => ({ text: await llamar(prompt, opts), truncated: false });
+    f.json = async (prompt, opts) => extraerJSON(await llamar(prompt + '\n\nResponde solo con el JSON, sin texto antes ni después.', opts));
+    f.limits = async () => ({ images: { maxCount: 3 } });
+    f.propia = true;
+    return f;
+  }
+  async function activarIAPropia() {
+    const clave = await leerClave();
+    S.ai = clave ? iaConClave(clave) : null;
+    S.aiImg = S.ai ? 3 : 0;
+  }
   // ---------- IA ----------
   function errIA(e) {
     const c = e && e.code;
     if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(c)) { S.ai = null; return 'La IA no está disponible aquí. Puedes usar la plantilla.'; }
+    if (c === 'offline') return 'La IA necesita internet. Sin señal puedes usar la plantilla.';
+    if (c === 'clave') return 'Tu clave de IA no funciona. Revísala en Ajustes.';
+    if (c === 'saldo') return 'Tu cuenta de IA no tiene saldo o rechazó la petición. Revisa tu saldo en Anthropic.';
+    if (c === 'refused') return 'La IA no quiso redactar esto. Usa la plantilla o cambia la nota.';
+    if (c === 'invalid_json') return 'La IA respondió algo que no pude leer. Intenta otra vez.';
     if (c === 'rate_limited') return 'Llegaste al límite de uso por ahora. Intenta más tarde.';
     if (c === 'cancelled') return '';
     if (c === 'image_rejected' || c === 'images_unavailable') return 'La IA no pudo leer las fotos. Intenta otra vez.';
@@ -936,6 +988,19 @@
   };
   function renderAjustes() {
     bottom('');
+    const kb = $('claveIA');
+    if (kb) {
+      kb.hidden = window.RA_MODO !== 'pwa';
+      leerClave().then((k) => { $('pClave').value = ''; $('pClave').placeholder = k ? 'Clave guardada (termina en ' + k.slice(-4) + ')' : 'sk-ant-…'; $('bQuitaClave').hidden = !k; });
+      $('bGuardaClave').onclick = async () => {
+        const k = $('pClave').value.trim();
+        if (!/^sk-ant-/.test(k)) { toast('Esa no parece una clave de Anthropic. Empieza con sk-ant-'); return; }
+        busy(true, 'Probando tu clave…');
+        try { await iaConClave(k)('Responde solo: ok'); await idbPut('kv', '__clave', k); await activarIAPropia(); busy(false); $('pClave').value = ''; renderAjustes(); toast('Clave guardada. Ya puedes redactar con IA.'); }
+        catch (e) { busy(false); toast(errIA(e) || 'No se pudo probar la clave.', 5000); }
+      };
+      $('bQuitaClave').onclick = async () => { await idbDel('kv', '__clave').catch(() => {}); await activarIAPropia(); renderAjustes(); toast('Clave quitada de este teléfono.'); };
+    }
     const rb = $('respaldo');
     if (rb) {
       rb.hidden = !(window.RA_MODO === 'pwa');
@@ -1179,7 +1244,8 @@
     const d = hotData || {};
     ['obraId', 'repId', 'halId', 'empId'].forEach((k) => { if (d[k]) S[k] = d[k]; });
     go(d.view || 'lista');
-    use('sample').then(async (s) => {
+    if (window.RA_MODO === 'pwa') activarIAPropia().then(() => { if (S.view === 'hallazgo') renderHallazgo(); else if (S.view === 'reporte') go('reporte', { keepScroll: true }); });
+    else use('sample').then(async (s) => {
       if (!s) return;
       S.ai = s;
       try { const l = await s.limits(); S.aiImg = l && l.images ? l.images.maxCount || 1 : 0; } catch (e) { S.aiImg = 0; }

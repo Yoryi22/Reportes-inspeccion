@@ -1,5 +1,5 @@
 /* Guarda la app en el teléfono para que abra sin internet. Sube VERSION al cambiar archivos. */
-const VERSION = 'reportes-v1';
+const VERSION = 'reportes-v2';
 const ARCHIVOS = ['./', 'index.html', 'app.js', 'pdf.js', 'jspdf.umd.min.js', 'logo.png', 'geist-regular.ttf', 'geist-semibold.ttf', 'geist-italic.ttf', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
